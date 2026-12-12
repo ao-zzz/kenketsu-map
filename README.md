@@ -1,5 +1,7 @@
 # 献血のお願いマップ（非公式）
 
+[![On GitHub's Eye View](https://img.shields.io/badge/on-GitHub's_Eye_View-39d0ff)](https://johnnythetank.github.io/githubs-eye-view/#layers=japan-blood-appeals)
+
 各地の赤十字血液センターが出している「献血状況」（血液型ごとの献血へのお願い）を、1日1回読み取り、全国の地図にまとめた非公式のサイトです。
 
 **https://kenketsu-map.pages.dev/**
