@@ -2,7 +2,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { BLOCKS } from "../reader/blocks.mjs";
-import { PREFS, checkOwner, esc, notFoundPage, ownerHtml, prefPage, robotsTxt, securityTxt, sitemapXml, tableRows } from "../build/pages.mjs";
+import { PREFS, checkOwner, esc, llmsTxt, notFoundPage, ownerHtml, pageFacts, prefPage, robotsTxt, securityTxt, sitemapXml, summaryText, tableRows, topNote } from "../build/pages.mjs";
 
 const FORM = "https://docs.google.com/forms/d/e/1FAIpQLSexample_-123/viewform";
 const config = { siteUrl: "https://example.pages.dev/", indexable: true, operator: "ao-zzz", contactUrl: FORM };
@@ -60,6 +60,55 @@ describe("都道府県のページ", () => {
     const html = prefPage(tokyo, data(), config);
     assert.match(html, /運営者：ao-zzz（個人）/);
     assert.ok(html.includes(`<a href="${FORM}" rel="noopener noreferrer">`));
+  });
+});
+
+describe("検索や AI の機械に伝える部分", () => {
+  const withValues = (v) => ({ ...data(), blocks: data().blocks.map((b) => ({ ...b, values: { ...b.values, 400: v } })) });
+  const STRONG = /非常に困ってます|困っています|心配です|不足|危機|足りない/;
+
+  test("1文に、日時・場所・血液型・非公式・在庫の数字ではないことが入り、強い言葉は入らない", () => {
+    const s = summaryText(tokyo, data());
+    assert.equal(s, "2026年11月15日 7時に読み取った時点で、東京都の血液センターは、400mL 献血でA型・O型・B型の献血をお願いしています。AB型は、確保できているという表示です。（非公式のまとめです。在庫の数字ではありません）");
+    assert.equal(STRONG.test(s), false);
+  });
+  test("全部お願い・全部確保のときも、文が壊れない", () => {
+    assert.match(summaryText(tokyo, withValues([0, 0, 0, 0])), /400mL 献血でA型・O型・B型・AB型の献血をお願いしています。（非公式/);
+    assert.match(summaryText(tokyo, withValues([100, 100, 100, 100])), /400mL 献血では、A型・O型・B型・AB型は、確保できているという表示です。（非公式/);
+  });
+  test("止まった日は、文も日付も出さない", () => {
+    const stopped = { status: "stopped", checkedAt: "2026-11-14T22:00:00.000Z" };
+    assert.equal(summaryText(tokyo, stopped), null);
+    const html = prefPage(tokyo, stopped, config);
+    assert.equal(/読み取った時点で|itemprop="dateModified"/.test(html), false);
+    assert.equal(/に読み取り）/.test(topNote(stopped)), false);
+  });
+  test("検索結果に出る説明には、その日の状況を入れない（古いまま残るため）", () => {
+    const html = prefPage(tokyo, data(), config);
+    for (const m of html.matchAll(/<meta (?:name|property|itemprop)="(?:og:)?description" content="([^"]*)">/g)) {
+      assert.equal(/お願いしています。|確保できている/.test(m[1]), false, m[1]);
+    }
+  });
+  test("構造化データに、読み取った日時と元のページが入る。<script> は使わない", () => {
+    const html = prefPage(tokyo, data(), config);
+    assert.match(html, /<html lang="ja" itemscope itemtype="https:\/\/schema\.org\/WebPage">/);
+    assert.match(html, /<meta itemprop="dateModified" content="2026-11-14T22:00:00\.000Z">/);
+    assert.match(html, /<link itemprop="isBasedOn" href="https:\/\/www\.bs\.jrc\.or\.jp\/ktks\/tokyo\/">/);
+    assert.equal(/<script/i.test(pageFacts({ name: "<script>", desc: "<script>", data: data(), basedOn: [] })), false);
+  });
+  test("トップページの文は、日時と非公式だけで、全国の血液型の状況を書かない", () => {
+    const s = topNote(data());
+    assert.match(s, /非公式のページです（2026年11月15日 7時に読み取り）/);
+    assert.equal(/[ABO]型/.test(s), false);
+  });
+  test("llms.txt に 48 のページと注意が入り、その日の状況は入らない。検索に載せないときは作らない", () => {
+    const txt = llmsTxt(config);
+    assert.equal(txt.match(/https:\/\/example\.pages\.dev\//g).length, 48);
+    assert.match(txt, /非公式/);
+    assert.match(txt, /在庫の数字ではありません/);
+    assert.equal(/[ABO]型|確保できている/.test(txt), false);
+    assert.equal(STRONG.test(txt), false);
+    assert.equal(llmsTxt({ ...config, indexable: false }), null);
   });
 });
 

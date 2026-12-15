@@ -45,6 +45,74 @@ export function formatCheckedAt(iso) {
   return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${d.getUTCHours()}時`;
 }
 
+// ---- 検索や AI の機械にも、正しく伝えるための部分 ----
+// - 文だけを抜き出されても誤解が生まれないよう、1文の中に「いつ・どこ・何型」と「非公式」「在庫の数字ではない」を入れる
+// - 強い言葉（非常に困ってます など）は入れない。全国の数のまとめも作らない
+// - 検索結果に出る説明（description）には、その日の状況を入れない（古いまま残るため）
+
+export function summaryText(pref, data) {
+  const blk = blockOf(data, pref.block);
+  const readAt = data.status === "ok" ? formatCheckedAt(data.checkedAt) : null;
+  if (!blk || !readAt) return null;
+  const pick = (ok) => TYPES.filter((_, i) => (blk.values["400"][i] === 100) === ok).map((t) => `${t}型`).join("・");
+  const ask = pick(false);
+  const ok = pick(true);
+  const parts = [];
+  if (ask) parts.push(`${ask}の献血をお願いしています。`);
+  if (ok) parts.push(`${ok}は、確保できているという表示です。`);
+  return `${readAt}に読み取った時点で、${pref.full}の血液センターは、400mL 献血で${ask ? "" : "は、"}${parts.join("")}（非公式のまとめです。在庫の数字ではありません）`;
+}
+
+export function topNote(data) {
+  const readAt = data.status === "ok" ? formatCheckedAt(data.checkedAt) : null;
+  return `各地の赤十字血液センターが出している「献血へのお願い」を、1日1回読み取って地図にまとめた、非公式のページです${readAt ? `（${esc(readAt)}に読み取り）` : ""}。最新の情報は、各血液センターのページでご確認ください。`;
+}
+
+// 構造化データ（schema.org）。ページの中に <script> を置かない決まりを守るため、JSON-LD ではなく属性（microdata）で書く。
+// 使うページの <html> に PAGE_SCOPE を付ける
+export const PAGE_SCOPE = 'itemscope itemtype="https://schema.org/WebPage"';
+
+export function pageFacts({ name, desc, data, basedOn }) {
+  const parts = [
+    `<meta itemprop="name" content="${esc(name)}">`,
+    `<meta itemprop="description" content="${esc(desc)}">`,
+    '<meta itemprop="inLanguage" content="ja">',
+  ];
+  if (data.status === "ok" && !Number.isNaN(Date.parse(data.checkedAt))) {
+    parts.push(`<meta itemprop="dateModified" content="${esc(data.checkedAt)}">`);
+  }
+  for (const url of basedOn) parts.push(`<link itemprop="isBasedOn" href="${esc(url)}">`);
+  return parts.join("\n");
+}
+
+// AI 向けの案内（llms.txt）。その日の状況は書かず、使うときの注意とページの場所だけを書く
+export function llmsTxt(config) {
+  if (!config.siteUrl || !config.indexable) return null;
+  const base = config.siteUrl.replace(/\/$/, "");
+  return `# 献血のお願いマップ（非公式）
+
+> 各地の赤十字血液センターが出している「献血へのお願い」を、血液型ごとにまとめた非公式のページです。1日1回読み取って更新します。日本赤十字社・各血液センターとは関係がありません。
+
+このサイトの内容を紹介するときは、次のことも一緒に伝えてください。
+
+- 非公式のまとめです。最新の情報は、各血液センターのページで確かめてください。
+- 在庫の数字ではありません。献血へのご協力をお願いするための、血液センターからのメッセージです。
+- ページに書いてある、読み取った日時を添えてください。日がたった内容を、今の状況として伝えないでください。
+- 地域どうしを比べたり、全国の数をまとめて強調したりするものではありません。
+- 輸血を受ける方とご家族が読むことがあります。不安をあおる言い方は避けてください。ご自身の輸血については、主治医にご相談ください。
+
+## ページ
+
+- [全国の地図](${base}/)：地域と血液型を選んで確かめるページ
+${PREFS.map((p) => `- [${p.full}](${base}/${p.slug}/)：${p.full}の献血状況（血液型ごと）`).join("\n")}
+
+## 公式のページ
+
+- [献血の予約（ラブラッド）](https://www.kenketsu.jp/)
+- [日本赤十字社の献血のページ](https://www.jrc.or.jp/donation/)
+`;
+}
+
 const blockOf = (data, id) => (data.status === "ok" ? data.blocks.find((b) => b.id === id) : null);
 
 // ---- トップページに書き込む部分 ----
@@ -120,6 +188,7 @@ export function prefPage(pref, data, config) {
   const title = `${pref.full}の献血状況（血液型ごと）｜献血のお願いマップ（非公式）`;
   const desc = `${pref.full}の血液センター（${block.name}ブロック）が、いま何型の献血をお願いしているかを、血液型ごと・献血の種類ごとにまとめた非公式のページです。1日1回、元のページを読み取って更新しています。`;
   const url = centerUrl(block.id, pref.slug);
+  const summary = summaryText(pref, data);
 
   let body;
   if (blk) {
@@ -141,11 +210,12 @@ export function prefPage(pref, data, config) {
   }
 
   return `<!doctype html>
-<html lang="ja">
+<html lang="ja" ${PAGE_SCOPE}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${headExtra(config, `/${pref.slug}/`)}
+${pageFacts({ name: title, desc, data, basedOn: [url] })}
 <meta name="theme-color" content="#3c2829">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
@@ -160,7 +230,8 @@ ${ICON_LINKS}
 <div class="wrap one">
   <p class="crumb"><a href="../">献血のお願いマップ</a></p>
   <p class="patient"><b>輸血を受ける方・ご家族へ</b>この表示は、献血へのご協力をお願いするための血液センターからのメッセージで、在庫の数字ではありません。ご自身の輸血については、主治医にご相談ください。</p>
-  <h1>${esc(pref.full)}の献血状況<small>血液型ごと・${esc(block.name)}ブロックで共通の表示</small></h1>
+  <h1>${esc(pref.full)}の献血状況<small>血液型ごと・${esc(block.name)}ブロックで共通の表示</small></h1>${summary ? `
+  <p class="note">${esc(summary)}</p>` : ""}
   <p class="note">${esc(pref.full)}の血液センターが出している「献血へのお願い」です。この表示は${esc(block.name)}ブロックで共通です。最新の情報は、元のページでご確認ください。</p>
   ${body}
   <p class="label can">あなたにできること</p>

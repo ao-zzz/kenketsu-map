@@ -8,7 +8,8 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkShape } from "../reader/validate.mjs";
-import { PREFS, checkOwner, headExtra, notFoundPage, ownerHtml, prefLinks, prefPage, robotsTxt, securityTxt, sitemapXml, tableRows } from "./pages.mjs";
+import { BLOCKS, pageUrl } from "../reader/blocks.mjs";
+import { PAGE_SCOPE, PREFS, checkOwner, headExtra, llmsTxt, notFoundPage, ownerHtml, pageFacts, prefLinks, prefPage, robotsTxt, securityTxt, sitemapXml, tableRows, topNote } from "./pages.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist");
@@ -54,8 +55,16 @@ async function main() {
   await writeFile(path.join(out, "data.json"), JSON.stringify(data));
 
   // トップページ：検索の設定、JavaScript なしでも読める表、都道府県の一覧を書き込む
+  const facts = pageFacts({
+    name: "献血のお願いマップ（非公式）",
+    desc: "各地の赤十字血液センターが出している献血へのお願いを、血液型ごとに全国の地図にまとめた非公式のページです。1日1回更新。",
+    data,
+    basedOn: BLOCKS.map(pageUrl),
+  });
   const index = (await readFile(path.join(ROOT, "site", "index.html"), "utf8"))
-    .replace("<!--HEAD_EXTRA-->", headExtra(config, "/"))
+    .replace('<html lang="ja">', `<html lang="ja" ${PAGE_SCOPE}>`)
+    .replace("<!--HEAD_EXTRA-->", `${headExtra(config, "/")}\n${facts}`)
+    .replace("<!--TOP_NOTE-->", topNote(data))
     .replace("<!--TABLE_ROWS-->", tableRows(data))
     .replace("<!--PREF_LINKS-->", prefLinks(""))
     .replace("<!--OWNER-->", ownerHtml(config));
@@ -71,6 +80,8 @@ async function main() {
   await writeFile(path.join(out, "robots.txt"), robotsTxt(config));
   const sitemap = sitemapXml(config, data.checkedAt);
   if (sitemap) await writeFile(path.join(out, "sitemap.xml"), sitemap);
+  const llms = llmsTxt(config);
+  if (llms) await writeFile(path.join(out, "llms.txt"), llms);
   const security = securityTxt(config);
   if (security) {
     await mkdir(path.join(out, ".well-known"), { recursive: true });
