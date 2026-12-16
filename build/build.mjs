@@ -11,6 +11,8 @@ import { checkShape } from "../reader/validate.mjs";
 import { BLOCKS, pageUrl } from "../reader/blocks.mjs";
 import { PAGE_SCOPE, PREFS, checkOwner, headExtra, llmsTxt, notFoundPage, ownerHtml, pageFacts, prefLinks, prefPage, robotsTxt, securityTxt, sitemapXml, tableRows, topNote } from "./pages.mjs";
 
+import { LANGS, langAlternates, langLinks, langPage } from "./lang-pages.mjs";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.join(ROOT, "dist");
 
@@ -63,10 +65,11 @@ async function main() {
   });
   const index = (await readFile(path.join(ROOT, "site", "index.html"), "utf8"))
     .replace('<html lang="ja">', `<html lang="ja" ${PAGE_SCOPE}>`)
-    .replace("<!--HEAD_EXTRA-->", `${headExtra(config, "/")}\n${facts}`)
+    .replace("<!--HEAD_EXTRA-->", `${headExtra(config, "/")}\n${langAlternates(config)}\n${facts}`)
     .replace("<!--TOP_NOTE-->", topNote(data))
     .replace("<!--TABLE_ROWS-->", tableRows(data))
     .replace("<!--PREF_LINKS-->", prefLinks(""))
+    .replace("<!--LANG_LINKS-->", langLinks())
     .replace("<!--OWNER-->", ownerHtml(config));
   await writeFile(path.join(out, "index.html"), index);
 
@@ -76,11 +79,17 @@ async function main() {
     await writeFile(path.join(out, pref.slug, "index.html"), prefPage(pref, data, config));
   }
 
+  // 外国語のページ（build/lang-pages.mjs）
+  for (const l of LANGS) {
+    await mkdir(path.join(out, l.slug), { recursive: true });
+    await writeFile(path.join(out, l.slug, "index.html"), langPage(l, data, config));
+  }
+
   await writeFile(path.join(out, "404.html"), notFoundPage(config));
   await writeFile(path.join(out, "robots.txt"), robotsTxt(config));
-  const sitemap = sitemapXml(config, data.checkedAt);
+  const sitemap = sitemapXml(config, data.checkedAt, LANGS);
   if (sitemap) await writeFile(path.join(out, "sitemap.xml"), sitemap);
-  const llms = llmsTxt(config);
+  const llms = llmsTxt(config, LANGS);
   if (llms) await writeFile(path.join(out, "llms.txt"), llms);
   const security = securityTxt(config);
   if (security) {
@@ -88,7 +97,7 @@ async function main() {
     await writeFile(path.join(out, ".well-known", "security.txt"), security);
   }
 
-  console.log(`${path.basename(out)}/ を作った（data.json：${data.status}、都道府県のページ ${PREFS.length}${sitemap ? "、sitemap あり" : "、sitemap なし（siteUrl が未定）"}${testFile ? `、確かめ用：${testFile}` : ""}）`);
+  console.log(`${path.basename(out)}/ を作った（data.json：${data.status}、都道府県のページ ${PREFS.length}、外国語のページ ${LANGS.length}${sitemap ? "、sitemap あり" : "、sitemap なし（siteUrl が未定）"}${testFile ? `、確かめ用：${testFile}` : ""}）`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

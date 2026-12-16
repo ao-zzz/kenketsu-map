@@ -72,11 +72,11 @@ export function topNote(data) {
 // 使うページの <html> に PAGE_SCOPE を付ける
 export const PAGE_SCOPE = 'itemscope itemtype="https://schema.org/WebPage"';
 
-export function pageFacts({ name, desc, data, basedOn }) {
+export function pageFacts({ name, desc, data, basedOn, lang = "ja" }) {
   const parts = [
     `<meta itemprop="name" content="${esc(name)}">`,
     `<meta itemprop="description" content="${esc(desc)}">`,
-    '<meta itemprop="inLanguage" content="ja">',
+    `<meta itemprop="inLanguage" content="${esc(lang)}">`,
   ];
   if (data.status === "ok" && !Number.isNaN(Date.parse(data.checkedAt))) {
     parts.push(`<meta itemprop="dateModified" content="${esc(data.checkedAt)}">`);
@@ -86,7 +86,8 @@ export function pageFacts({ name, desc, data, basedOn }) {
 }
 
 // AI 向けの案内（llms.txt）。その日の状況は書かず、使うときの注意とページの場所だけを書く
-export function llmsTxt(config) {
+// langs：外国語のページ（build/lang-pages.mjs の LANGS）。build.mjs が渡す
+export function llmsTxt(config, langs = []) {
   if (!config.siteUrl || !config.indexable) return null;
   const base = config.siteUrl.replace(/\/$/, "");
   return `# 献血のお願いマップ（非公式）
@@ -106,7 +107,13 @@ export function llmsTxt(config) {
 - [全国の地図](${base}/)：地域と血液型を選んで確かめるページ
 ${PREFS.map((p) => `- [${p.full}](${base}/${p.slug}/)：${p.full}の献血状況（血液型ごと）`).join("\n")}
 
-## 公式のページ
+${langs.length ? `## In other languages
+
+Unofficial. These are requests for donors, not stock levels. Donors must be able to understand and answer in Japanese (Japanese Red Cross Society).
+
+${langs.map((l) => `- [${l.label}](${base}/${l.slug}/): ${l.title}`).join("\n")}
+
+` : ""}## 公式のページ
 
 - [献血の予約（ラブラッド）](https://www.kenketsu.jp/)
 - [日本赤十字社の献血のページ](https://www.jrc.or.jp/donation/)
@@ -300,10 +307,10 @@ export function robotsTxt(config) {
   return lines.join("\n") + "\n";
 }
 
-export function sitemapXml(config, lastmod) {
+export function sitemapXml(config, lastmod, langs = []) {
   if (!config.siteUrl) return null;
   const base = config.siteUrl.replace(/\/$/, "");
-  const urls = ["/", ...PREFS.map((p) => `/${p.slug}/`)];
+  const urls = ["/", ...langs.map((l) => `/${l.slug}/`), ...PREFS.map((p) => `/${p.slug}/`)];
   const day = lastmod ? `<lastmod>${esc(lastmod.slice(0, 10))}</lastmod>` : "";
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${esc(base + u)}</loc>${day}</url>`).join("\n")}\n</urlset>\n`;
 }

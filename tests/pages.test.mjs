@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { BLOCKS } from "../reader/blocks.mjs";
 import { PREFS, checkOwner, esc, llmsTxt, notFoundPage, ownerHtml, pageFacts, prefPage, robotsTxt, securityTxt, sitemapXml, summaryText, tableRows, topNote } from "../build/pages.mjs";
+import { LANGS } from "../build/lang-pages.mjs";
 
 const FORM = "https://docs.google.com/forms/d/e/1FAIpQLSexample_-123/viewform";
 const config = { siteUrl: "https://example.pages.dev/", indexable: true, operator: "ao-zzz", contactUrl: FORM };
@@ -147,6 +148,12 @@ describe("トップページの表と、検索の機械への案内", () => {
   });
   test("住所が決まっていないときは sitemap を作らない", () => {
     assert.equal(sitemapXml({ siteUrl: "", indexable: true }), null);
+  });
+  test("外国語のページを渡すと、sitemap と llms.txt に足される", () => {
+    assert.equal(sitemapXml(config, "2026-11-15", LANGS).match(/<loc>/g).length, 48 + LANGS.length);
+    const txt = llmsTxt(config, LANGS);
+    assert.equal(txt.match(/https:\/\/example\.pages\.dev\//g).length, 48 + LANGS.length);
+    assert.match(txt, /understand and answer in Japanese/);
   });
   test("robots.txt は、検索に載せるかの設定に従う", () => {
     assert.match(robotsTxt(config), /Allow: \//);
