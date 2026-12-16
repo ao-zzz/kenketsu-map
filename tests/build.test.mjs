@@ -1,6 +1,7 @@
 // 配るデータ（data.json）を作るところのテスト。表の 2・3・4。
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { publicData } from "../build/build.mjs";
 import { BLOCKS } from "../reader/blocks.mjs";
 
@@ -42,6 +43,14 @@ describe("配るデータ（data.json）", () => {
   test("表の 3：データのファイルがない・壊れているときは止める", () => {
     assert.equal(publicData(null).status, "stopped");
     assert.equal(publicData({}).status, "stopped");
+  });
+
+  test("トップページの HTML に、止まった日の文を書いておかない（文字だけを抜き出す AI が、毎日「止まっている」と読むため）", async () => {
+    const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
+    const js = await readFile(new URL("../site/app.js", import.meta.url), "utf8");
+    assert.match(html, /<p class="stopped" id="stopped" hidden><\/p>/);
+    assert.equal(html.includes("表示を止めています"), false);
+    assert.match(js, /\$\("stopped"\)\.textContent = "[^"]*表示を止めています/);
   });
 
   test("決まった項目のほかは出さない", () => {

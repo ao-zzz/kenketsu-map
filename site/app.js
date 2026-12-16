@@ -276,7 +276,11 @@
     DATA = checkData(data);
     // 毎朝の読み取りそのものが動かなかった日が続いても、古い値を出し続けない（2日より古ければ止める）
     if (DATA && !(Date.now() - Date.parse(data.checkedAt) < MAX_AGE_MS)) DATA = null;
-    if (!DATA) $("stopped").hidden = false;
+    if (!DATA) {
+      // 文は止まった日だけ入れる（index.html に書いておくと、隠していても、文字だけを抜き出す AI に読まれる）
+      $("stopped").textContent = "今日は血液センターのページを読み取れなかったため、表示を止めています。最新の情報は、下の「元のページ」でご確認ください。";
+      $("stopped").hidden = false;
+    }
     buildStatic(DATA ? formatCheckedAt(data.checkedAt) : null);
     listen();
     draw();
